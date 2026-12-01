@@ -175,7 +175,287 @@ function wajibRole(pengguna, roleYangBoleh) {
     return pengguna;
 }
 
-// [TEMPAT LOGIKA & PUBLIC API V2 - DIISI OLEH FAIQ]
+// ---------- integrasi public API & logika karyawan/cuti ----------
+const emsifaCache = new Map();
+const liburCache = new Map();
+
+async function ambilWilayahEmsifa(kodeKabupaten) {
+    const kode = String(kodeKabupaten).trim();
+    if (emsifaCache.has(kode)) {
+        return emsifaCache.get(kode);
+    }
+    try {
+        const apiUrl = `https://www.emsifa.com/api-wilayah-indonesia/api/regency/${kode}.json`;
+        const response = await fetch(apiUrl, { signal: AbortSignal.timeout(3000) });
+        if (response.ok) {
+            const dataWilayah = await response.json();
+            const hasil = { nama_wilayah: dataWilayah.name || 'Tidak diketahui', status_api: 'ok' };
+            emsifaCache.set(kode, hasil);
+            return hasil;
+        }
+        return { nama_wilayah: 'Data wilayah tidak ditemukan di Public API', status_api: 'not_found' };
+    } catch (err) {
+        return { nama_wilayah: 'Gagal menghubungi Public API Wilayah (fallback aktif)', status_api: 'fallback' };
+    }
+}
+
+async function ambilLiburNasionalTahun(tahun) {
+    if (liburCache.has(tahun)) {
+        return { ok: true, items: liburCache.get(tahun) };
+    }
+    try {
+        const apiUrl = `https://api-harilibur.vercel.app/api?year=${tahun}`;
+        const response = await fetch(apiUrl, { signal: AbortSignal.timeout(3000) });
+        if (!response.ok) return { ok: false, items: [] };
+        const raw = await response.json();
+        const list = Array.isArray(raw) ? raw : (Array.isArray(raw.data) ? raw.data : []);
+        const nasional = list
+            .filter((item) => item.is_national_holiday !== false)
+            .map((item) => ({
+                tanggal: item.holiday_date || item.date,
+                keterangan: item.holiday_name || item.description || 'Hari Libur Nasional'
+            }))
+            .filter((item) => Boolean(item.tanggal));
+        liburCache.set(tahun, nasional);
+        return { ok: true, items: nasional };
+    } catch (err) {
+        return { ok: false, items: [] };
+    }
+}
+
+function parseTanggalUTC(str) {
+    if (typeof str !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(str.trim())) {
+        throw buatError(400, `Format tanggal '${str}' harus YYYY-MM-DD`);
+    }
+    const [y, m, d] = str.trim().split('-').map(Number);
+    const date = new Date(Date.UTC(y, m - 1, d));
+    if (Number.isNaN(date.getTime()) || date.getUTCFullYear() !== y || date.getUTCMonth() !== m - 1 || date.getUTCDate() !== d) {
+        throw buatError(400, `Tanggal '${str}' tidak valid di kalender`);
+    }
+    return date;
+}
+
+async function hitungHariKerjaCuti(tanggalMulai, tanggalSelesai) {
+    const start = parseTanggalUTC(tanggalMulai);
+    const end = parseTanggalUTC(tanggalSelesai);
+    if (end < start) {
+        throw buatError(400, 'tanggal_selesai tidak boleh lebih awal dari tanggal_mulai');
+    }
+
+    const years = new Set();
+    for (let y = start.getUTCFullYear(); y <= end.getUTCFullYear(); y++) {
+        years.add(y);
+    }
+
+    const holidayMap = new Map();
+    let semuaApiSukses = true;
+    for (const year of years) {
+        const res = await ambilLiburNasionalTahun(year);
+        if (!res.ok) {
+            semuaApiSukses = false;
+        } else {
+            for (const h of res.items) holidayMap.set(h.tanggal, h.keterangan);
+        }
+    }
+
+    let jumlahHariTerpakai = 0;
+    const liburNasionalTerlewati = [];
+    const cursor = new Date(start.getTime());
+    while (cursor <= end) {
+        const day = cursor.getUTCDay();
+        const iso = cursor.toISOString().slice(0, 10);
+        if (day !== 0 && day !== 6) {
+            if (holidayMap.has(iso)) {
+                liburNasionalTerlewati.push({ tanggal: iso, keterangan: holidayMap.get(iso) });
+            } else {
+                jumlahHariTerpakai++;
+            }
+        }
+        cursor.setUTCDate(cursor.getUTCDate() + 1);
+    }
+
+    return {
+        jumlah_hari_terpakai: jumlahHariTerpakai,
+        libur_nasional_terlewati: liburNasionalTerlewati,
+        status_api_libur: semuaApiSukses ? 'ok' : 'fallback',
+        catatan_api_libur: semuaApiSukses
+            ? 'Perhitungan berhasil menggunakan API Hari Libur Nasional'
+            : 'Public API Hari Libur tidak dapat dihubungi/lambat; hanya mengecualikan akhir pekan'
+    };
+}
+
+function periksaKaryawan(input) {
+    if (input === null || typeof input !== 'object' || Array.isArray(input)) {
+        throw buatError(400, 'Data karyawan harus berupa object');
+    }
+    const kurang = ['nik', 'nama', 'jabatan'].filter(
+        (f) => typeof input[f] !== 'string' || input[f].trim() === ''
+    );
+    if (kurang.length > 0) {
+        throw buatError(400, `Field wajib belum diisi: ${kurang.join(', ')}`);
+    }
+    const nik = input.nik.trim();
+    if (!/^\d{16}$/.test(nik)) {
+        throw buatError(400, 'NIK harus terdiri dari 16 digit angka');
+    }
+    const kodeKab = input.kode_kabupaten ? String(input.kode_kabupaten).trim() : nik.slice(0, 4);
+    if (!/^\d{4}$/.test(kodeKab)) {
+        throw buatError(400, 'Kode kabupaten (4 digit awal NIK) harus 4 digit angka');
+    }
+    return {
+        nik: nik,
+        nama: input.nama.trim(),
+        jabatan: input.jabatan.trim(),
+        unit_kerja: input.unit_kerja ? String(input.unit_kerja).trim() : 'Fakultas Teknik Untad',
+        kode_kabupaten: kodeKab
+    };
+}
+
+async function buatKaryawan(input) {
+    const bersih = periksaKaryawan(input);
+    const data = await bacaData();
+    if (data.some((k) => k.nik === bersih.nik)) {
+        throw buatError(400, `NIK ${bersih.nik} sudah terdaftar`);
+    }
+    const idBaru = data.length === 0 ? 1 : Math.max(...data.map((k) => k.id)) + 1;
+    const item = { id: idBaru, ...bersih, jatah_cuti_tahunan: 12, sisa_cuti: 12 };
+    data.push(item);
+    await simpanData(data);
+    return item;
+}
+
+async function ubahKaryawanLogika(id, input) {
+    const bersih = periksaKaryawan(input);
+    const data = await bacaData();
+    const index = data.findIndex((k) => k.id === id);
+    if (index === -1) {
+        throw buatError(404, `Karyawan dengan id ${id} tidak ditemukan`);
+    }
+    if (data.some((k) => k.nik === bersih.nik && k.id !== id)) {
+        throw buatError(400, `NIK ${bersih.nik} sudah dipakai karyawan lain`);
+    }
+    const lama = data[index];
+    data[index] = {
+        id: id,
+        ...bersih,
+        jatah_cuti_tahunan: lama.jatah_cuti_tahunan ?? 12,
+        sisa_cuti: lama.sisa_cuti ?? 12
+    };
+    await simpanData(data);
+    return data[index];
+}
+
+async function hapusKaryawanLogika(id) {
+    const data = await bacaData();
+    const index = data.findIndex((k) => k.id === id);
+    if (index === -1) {
+        throw buatError(404, `Karyawan dengan id ${id} tidak ditemukan`);
+    }
+    data.splice(index, 1);
+    await simpanData(data);
+    return true;
+}
+
+async function buatCuti(input) {
+    if (input === null || typeof input !== 'object' || Array.isArray(input)) {
+        throw buatError(400, 'Data cuti harus berupa object');
+    }
+    const karyawanId = Number(input.karyawan_id);
+    if (!Number.isInteger(karyawanId) || karyawanId < 1) {
+        throw buatError(400, 'karyawan_id wajib berupa bilangan bulat positif');
+    }
+    if (typeof input.alasan !== 'string' || input.alasan.trim() === '') {
+        throw buatError(400, 'Field alasan wajib diisi');
+    }
+    const dataKaryawan = await bacaData();
+    const karyawan = dataKaryawan.find((k) => k.id === karyawanId);
+    if (!karyawan) {
+        throw buatError(404, `Karyawan dengan id ${karyawanId} tidak ditemukan`);
+    }
+
+    const tglMulai = String(input.tanggal_mulai || '').trim();
+    const tglSelesai = String(input.tanggal_selesai || '').trim();
+    const kalkulasi = await hitungHariKerjaCuti(tglMulai, tglSelesai);
+    if (kalkulasi.jumlah_hari_terpakai <= 0) {
+        throw buatError(400, 'Rentang tanggal tidak memiliki hari kerja efektif');
+    }
+    const sisaCuti = karyawan.sisa_cuti ?? 12;
+    if (sisaCuti < kalkulasi.jumlah_hari_terpakai) {
+        throw buatError(400, `Sisa cuti tidak mencukupi (sisa ${sisaCuti} hari, butuh ${kalkulasi.jumlah_hari_terpakai} hari)`);
+    }
+
+    const cutiList = await bacaCuti();
+    const idBaru = cutiList.length === 0 ? 1 : Math.max(...cutiList.map((c) => c.id)) + 1;
+    const item = {
+        id: idBaru,
+        karyawan_id: karyawanId,
+        tanggal_mulai: tglMulai,
+        tanggal_selesai: tglSelesai,
+        jumlah_hari_terpakai: kalkulasi.jumlah_hari_terpakai,
+        libur_nasional_terlewati: kalkulasi.libur_nasional_terlewati,
+        alasan: input.alasan.trim(),
+        status: 'menunggu',
+        status_api_libur: kalkulasi.status_api_libur,
+        catatan_api_libur: kalkulasi.catatan_api_libur
+    };
+    cutiList.push(item);
+    await simpanCuti(cutiList);
+    return item;
+}
+
+async function ubahStatusCutiLogika(id, statusInput) {
+    const statusBaru = typeof statusInput === 'string' ? statusInput.trim().toLowerCase() : '';
+    if (!['menunggu', 'disetujui', 'ditolak'].includes(statusBaru)) {
+        throw buatError(400, 'Status cuti harus: menunggu, disetujui, atau ditolak');
+    }
+    const cutiList = await bacaCuti();
+    const index = cutiList.findIndex((c) => c.id === id);
+    if (index === -1) {
+        throw buatError(404, `Data cuti dengan id ${id} tidak ditemukan`);
+    }
+
+    const cuti = cutiList[index];
+    const statusLama = cuti.status;
+    if (statusLama !== statusBaru) {
+        const dataKaryawan = await bacaData();
+        const kIndex = dataKaryawan.findIndex((k) => k.id === cuti.karyawan_id);
+        if (kIndex === -1) throw buatError(404, 'Karyawan pemilik cuti tidak ditemukan');
+        const sisa = dataKaryawan[kIndex].sisa_cuti ?? 12;
+
+        if (statusBaru === 'disetujui' && statusLama !== 'disetujui') {
+            if (sisa < cuti.jumlah_hari_terpakai) {
+                throw buatError(400, `Sisa cuti tidak mencukupi (${sisa} hari)`);
+            }
+            dataKaryawan[kIndex].sisa_cuti = sisa - cuti.jumlah_hari_terpakai;
+            await simpanData(dataKaryawan);
+        } else if (statusLama === 'disetujui' && statusBaru !== 'disetujui') {
+            dataKaryawan[kIndex].sisa_cuti = sisa + cuti.jumlah_hari_terpakai;
+            await simpanData(dataKaryawan);
+        }
+        cuti.status = statusBaru;
+        await simpanCuti(cutiList);
+    }
+    return cuti;
+}
+
+async function hapusCutiLogika(id) {
+    const cutiList = await bacaCuti();
+    const index = cutiList.findIndex((c) => c.id === id);
+    if (index === -1) {
+        throw buatError(404, `Data cuti dengan id ${id} tidak ditemukan`);
+    }
+    const terhapus = cutiList.splice(index, 1)[0];
+    if (terhapus.status === 'disetujui') {
+        const dataKaryawan = await bacaData();
+        const kIndex = dataKaryawan.findIndex((k) => k.id === terhapus.karyawan_id);
+        if (kIndex !== -1) {
+            dataKaryawan[kIndex].sisa_cuti = (dataKaryawan[kIndex].sisa_cuti ?? 12) + terhapus.jumlah_hari_terpakai;
+            await simpanData(dataKaryawan);
+        }
+    }
+    await simpanCuti(cutiList);
+    return true;
+}
 
 // -----------------------------------------------------------------------------
 // HANDLER ENDPOINT
@@ -281,7 +561,111 @@ async function hapusKaryawanV1(req, res, id) {
     res.end();
 }
 
-// [TEMPAT HANDLER ENDPOINT V2 - DIISI OLEH FAIQ]
+async function bentukKeluarV2(item) {
+    const kodeKab = item.kode_kabupaten || String(item.nik).slice(0, 4);
+    const wilayah = await ambilWilayahEmsifa(kodeKab);
+    return {
+        id: item.id,
+        nik: item.nik,
+        nama: item.nama,
+        jabatan: item.jabatan || item.pekerjaan,
+        unit_kerja: item.unit_kerja || 'Fakultas Teknik Untad',
+        domisili: {
+            kode_kabupaten: kodeKab,
+            lokasi_penempatan: wilayah.nama_wilayah,
+            status_api_wilayah: wilayah.status_api
+        },
+        jatah_cuti_tahunan: item.jatah_cuti_tahunan ?? 12,
+        sisa_cuti: item.sisa_cuti ?? 12
+    };
+}
+
+async function daftarKaryawanV2(req, res, url) {
+    let data = await bacaData();
+    const nik = url.searchParams.get('nik');
+    const nama = url.searchParams.get('nama');
+    const jabatan = url.searchParams.get('jabatan');
+    if (nik) data = data.filter((item) => item.nik.toLowerCase() === nik.toLowerCase());
+    if (nama) data = data.filter((item) => item.nama.toLowerCase().includes(nama.toLowerCase()));
+    if (jabatan) {
+        data = data.filter((item) => (item.jabatan || item.pekerjaan || '').toLowerCase() === jabatan.toLowerCase());
+    }
+    const hasil = await Promise.all(data.map(bentukKeluarV2));
+    kirimJSON(res, 200, hasil);
+}
+
+async function detailKaryawanV2(req, res, id) {
+    const data = await bacaData();
+    const item = data.find((d) => d.id === id);
+    if (!item) {
+        return kirimError(res, 404, `Karyawan dengan id ${id} tidak ditemukan`);
+    }
+    kirimJSON(res, 200, await bentukKeluarV2(item));
+}
+
+async function tambahKaryawanV2(req, res) {
+    const input = await bacaBody(req);
+    const item = await buatKaryawan(input);
+    res.setHeader('Location', `/v2/karyawan/${item.id}`);
+    kirimJSON(res, 201, await bentukKeluarV2(item));
+}
+
+async function ubahKaryawanV2(req, res, id) {
+    const input = await bacaBody(req);
+    const item = await ubahKaryawanLogika(id, input);
+    kirimJSON(res, 200, await bentukKeluarV2(item));
+}
+
+async function hapusKaryawanV2(req, res, id) {
+    await hapusKaryawanLogika(id);
+    res.writeHead(204);
+    res.end();
+}
+
+async function daftarCuti(req, res, url) {
+    let data = await bacaCuti();
+    const karyawanIdParam = url.searchParams.get('karyawan_id');
+    const status = url.searchParams.get('status');
+    if (karyawanIdParam !== null && karyawanIdParam !== '') {
+        const kid = Number(karyawanIdParam);
+        if (!Number.isInteger(kid) || kid < 1) {
+            return kirimError(res, 400, 'Filter karyawan_id harus berupa bilangan bulat positif');
+        }
+        data = data.filter((c) => c.karyawan_id === kid);
+    }
+    if (status) {
+        data = data.filter((c) => c.status.toLowerCase() === status.toLowerCase());
+    }
+    kirimJSON(res, 200, data);
+}
+
+async function detailCuti(req, res, id) {
+    const data = await bacaCuti();
+    const item = data.find((c) => c.id === id);
+    if (!item) {
+        return kirimError(res, 404, `Data cuti dengan id ${id} tidak ditemukan`);
+    }
+    kirimJSON(res, 200, item);
+}
+
+async function tambahCuti(req, res) {
+    const input = await bacaBody(req);
+    const item = await buatCuti(input);
+    res.setHeader('Location', `/v2/cuti/${item.id}`);
+    kirimJSON(res, 201, item);
+}
+
+async function ubahCuti(req, res, id) {
+    const input = await bacaBody(req);
+    const item = await ubahStatusCutiLogika(id, input?.status);
+    kirimJSON(res, 200, item);
+}
+
+async function hapusCuti(req, res, id) {
+    await hapusCutiLogika(id);
+    res.writeHead(204);
+    res.end();
+}
 
 async function tanganiLogin(req, res) {
     if (req.method !== 'POST') {
@@ -436,7 +820,63 @@ async function router(req, res) {
         return kirimError(res, 405, `Method ${req.method} tidak didukung pada endpoint ini`);
     }
 
-    // [TEMPAT ROUTE V2 - DIISI OLEH FAIQ]
+    wajibLogin(bacaPengguna(req));
+
+    if (alamat[0] === 'karyawan' && alamat.length <= 2) {
+        if (alamat.length === 1) {
+            if (req.method === 'GET') return daftarKaryawanV2(req, res, url);
+            if (req.method === 'POST') {
+                wajibRole(bacaPengguna(req), ['admin', 'pegawai']);
+                return tambahKaryawanV2(req, res);
+            }
+            res.setHeader('Allow', 'GET, POST');
+            return kirimError(res, 405, `Method ${req.method} tidak didukung pada endpoint ini`);
+        }
+
+        const id = Number(alamat[1]);
+        if (!Number.isInteger(id) || id < 1) {
+            return kirimError(res, 400, 'id harus berupa bilangan bulat positif');
+        }
+        if (req.method === 'GET') return detailKaryawanV2(req, res, id);
+        if (req.method === 'PUT') {
+            wajibRole(bacaPengguna(req), ['admin', 'pegawai']);
+            return ubahKaryawanV2(req, res, id);
+        }
+        if (req.method === 'DELETE') {
+            wajibRole(bacaPengguna(req), ['admin']);
+            return hapusKaryawanV2(req, res, id);
+        }
+        res.setHeader('Allow', 'GET, PUT, DELETE');
+        return kirimError(res, 405, `Method ${req.method} tidak didukung pada endpoint ini`);
+    }
+
+    if (alamat[0] === 'cuti' && alamat.length <= 2) {
+        if (alamat.length === 1) {
+            if (req.method === 'GET') return daftarCuti(req, res, url);
+            if (req.method === 'POST') {
+                wajibRole(bacaPengguna(req), ['admin', 'pegawai']);
+                return tambahCuti(req, res);
+            }
+            res.setHeader('Allow', 'GET, POST');
+            return kirimError(res, 405, `Method ${req.method} tidak didukung pada endpoint ini`);
+        }
+
+        const id = Number(alamat[1]);
+        if (!Number.isInteger(id) || id < 1) {
+            return kirimError(res, 400, 'id harus berupa bilangan bulat positif');
+        }
+        if (req.method === 'GET') return detailCuti(req, res, id);
+        if (req.method === 'PUT') {
+            wajibRole(bacaPengguna(req), ['admin', 'pegawai']);
+            return ubahCuti(req, res, id);
+        }
+        if (req.method === 'DELETE') {
+            wajibRole(bacaPengguna(req), ['admin']);
+            return hapusCuti(req, res, id);
+        }
+        res.setHeader('Allow', 'GET, PUT, DELETE');
+        return kirimError(res, 405, `Method ${req.method} tidak didukung pada endpoint ini`);
+    }
 
     return kirimError(res, 404, 'Endpoint tidak ditemukan');
 }
