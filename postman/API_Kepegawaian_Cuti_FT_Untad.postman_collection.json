@@ -1,0 +1,406 @@
+{
+    "info": {
+        "name": "API Kepegawaian & Cuti FT Untad (PB2)",
+        "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+    },
+    "variable": [
+        {
+            "key": "baseUrl",
+            "value": "http://localhost:3000"
+        },
+        {
+            "key": "apiKey",
+            "value": "ft-untad-key-7f3a9c21"
+        },
+        {
+            "key": "tokenAdmin",
+            "value": ""
+        },
+        {
+            "key": "tokenPegawai",
+            "value": ""
+        },
+        {
+            "key": "createdKaryawanId",
+            "value": ""
+        },
+        {
+            "key": "createdCutiId",
+            "value": ""
+        }
+    ],
+    "item": [
+        {
+            "name": "01. [Negatif] Request Tanpa API Key (401)",
+            "event": [
+                {
+                    "listen": "test",
+                    "script": {
+                        "type": "text/javascript",
+                        "exec": [
+                            "pm.test('Status harus 401 Unauthorized', () => pm.response.to.have.status(401));",
+                            "pm.test('Body memuat pesan error', () => pm.expect(pm.response.json()).to.have.property('error'));"
+                        ]
+                    }
+                }
+            ],
+            "request": {
+                "method": "GET",
+                "header": [],
+                "url": "{{baseUrl}}/v2/karyawan"
+            }
+        },
+        {
+            "name": "02. [Positif] Login Admin (Auto-Save Token)",
+            "event": [
+                {
+                    "listen": "test",
+                    "script": {
+                        "type": "text/javascript",
+                        "exec": [
+                            "pm.test('Status harus 200 OK', () => pm.response.to.have.status(200));",
+                            "const json = pm.response.json();",
+                            "pm.test('Token bertanda tangan diterima', () => pm.expect(json.token).to.be.a('string').and.not.empty);",
+                            "pm.collectionVariables.set('tokenAdmin', json.token);"
+                        ]
+                    }
+                }
+            ],
+            "request": {
+                "method": "POST",
+                "header": [
+                    {
+                        "key": "x-api-key",
+                        "value": "{{apiKey}}"
+                    },
+                    {
+                        "key": "Content-Type",
+                        "value": "application/json"
+                    }
+                ],
+                "body": {
+                    "mode": "raw",
+                    "raw": "{\n  \"username\": \"admin_ft\",\n  \"password\": \"admin123\"\n}"
+                },
+                "url": "{{baseUrl}}/login"
+            }
+        },
+        {
+            "name": "03. [Positif] Login Pegawai (Auto-Save Token)",
+            "event": [
+                {
+                    "listen": "test",
+                    "script": {
+                        "type": "text/javascript",
+                        "exec": [
+                            "pm.test('Status harus 200 OK', () => pm.response.to.have.status(200));",
+                            "const json = pm.response.json();",
+                            "pm.test('Token pegawai diterima', () => pm.expect(json.token).to.be.a('string').and.not.empty);",
+                            "pm.collectionVariables.set('tokenPegawai', json.token);"
+                        ]
+                    }
+                }
+            ],
+            "request": {
+                "method": "POST",
+                "header": [
+                    {
+                        "key": "x-api-key",
+                        "value": "{{apiKey}}"
+                    },
+                    {
+                        "key": "Content-Type",
+                        "value": "application/json"
+                    }
+                ],
+                "body": {
+                    "mode": "raw",
+                    "raw": "{\n  \"username\": \"raehan\",\n  \"password\": \"pegawai123\"\n}"
+                },
+                "url": "{{baseUrl}}/login"
+            }
+        },
+        {
+            "name": "04. [Positif] GET /v1/karyawan/1 (Cek Header Sunset)",
+            "event": [
+                {
+                    "listen": "test",
+                    "script": {
+                        "type": "text/javascript",
+                        "exec": [
+                            "pm.test('Status harus 200 OK', () => pm.response.to.have.status(200));",
+                            "pm.test('Header Sunset & Deprecation ada', () => {",
+                            "  pm.response.to.have.header('Sunset');",
+                            "  pm.response.to.have.header('Deprecation');",
+                            "});",
+                            "pm.test('Mengembalikan format lama pekerjaan & lokasi_penempatan', () => {",
+                            "  const json = pm.response.json();",
+                            "  pm.expect(json).to.have.property('pekerjaan');",
+                            "  pm.expect(json).to.have.property('lokasi_penempatan');",
+                            "});"
+                        ]
+                    }
+                }
+            ],
+            "request": {
+                "method": "GET",
+                "header": [
+                    {
+                        "key": "x-api-key",
+                        "value": "{{apiKey}}"
+                    },
+                    {
+                        "key": "Authorization",
+                        "value": "Bearer {{tokenPegawai}}"
+                    }
+                ],
+                "url": "{{baseUrl}}/v1/karyawan/1"
+            }
+        },
+        {
+            "name": "05. [Positif] POST /v2/karyawan oleh Admin (+Emsifa)",
+            "event": [
+                {
+                    "listen": "test",
+                    "script": {
+                        "type": "text/javascript",
+                        "exec": [
+                            "pm.test('Status harus 201 Created', () => pm.response.to.have.status(201));",
+                            "const json = pm.response.json();",
+                            "pm.test('Format v2 & domisili Emsifa tampil', () => {",
+                            "  pm.expect(json).to.have.property('jabatan');",
+                            "  pm.expect(json).to.have.nested.property('domisili.lokasi_penempatan');",
+                            "});",
+                            "pm.collectionVariables.set('createdKaryawanId', json.id);"
+                        ]
+                    }
+                }
+            ],
+            "request": {
+                "method": "POST",
+                "header": [
+                    {
+                        "key": "x-api-key",
+                        "value": "{{apiKey}}"
+                    },
+                    {
+                        "key": "Authorization",
+                        "value": "Bearer {{tokenAdmin}}"
+                    },
+                    {
+                        "key": "Content-Type",
+                        "value": "application/json"
+                    }
+                ],
+                "body": {
+                    "mode": "raw",
+                    "raw": "{\n  \"nik\": \"7271888877776666\",\n  \"nama\": \"Pegawai Uji Postman\",\n  \"jabatan\": \"Dosen Penguji\"\n}"
+                },
+                "url": "{{baseUrl}}/v2/karyawan"
+            }
+        },
+        {
+            "name": "06. [Negatif] DELETE /v2/karyawan oleh Pegawai (403)",
+            "event": [
+                {
+                    "listen": "test",
+                    "script": {
+                        "type": "text/javascript",
+                        "exec": [
+                            "pm.test('Status harus 403 Forbidden untuk DELETE oleh pegawai', () => pm.response.to.have.status(403));"
+                        ]
+                    }
+                }
+            ],
+            "request": {
+                "method": "DELETE",
+                "header": [
+                    {
+                        "key": "x-api-key",
+                        "value": "{{apiKey}}"
+                    },
+                    {
+                        "key": "Authorization",
+                        "value": "Bearer {{tokenPegawai}}"
+                    }
+                ],
+                "url": "{{baseUrl}}/v2/karyawan/{{createdKaryawanId}}"
+            }
+        },
+        {
+            "name": "07. [Positif] POST /v2/cuti (+API Hari Libur 17 Agustus)",
+            "event": [
+                {
+                    "listen": "test",
+                    "script": {
+                        "type": "text/javascript",
+                        "exec": [
+                            "pm.test('Status harus 201 Created', () => pm.response.to.have.status(201));",
+                            "const json = pm.response.json();",
+                            "pm.test('Hari kerja cuti terhitung tepat dengan fallback aman', () => {",
+                            "  if (json.status_api_libur === 'ok') pm.expect(json.jumlah_hari_terpakai).to.eql(2);",
+                            "  else pm.expect(json.jumlah_hari_terpakai).to.eql(3);",
+                            "});",
+                            "pm.collectionVariables.set('createdCutiId', json.id);"
+                        ]
+                    }
+                }
+            ],
+            "request": {
+                "method": "POST",
+                "header": [
+                    {
+                        "key": "x-api-key",
+                        "value": "{{apiKey}}"
+                    },
+                    {
+                        "key": "Authorization",
+                        "value": "Bearer {{tokenPegawai}}"
+                    },
+                    {
+                        "key": "Content-Type",
+                        "value": "application/json"
+                    }
+                ],
+                "body": {
+                    "mode": "raw",
+                    "raw": "{\n  \"karyawan_id\": {{createdKaryawanId}},\n  \"tanggal_mulai\": \"2026-08-14\",\n  \"tanggal_selesai\": \"2026-08-18\",\n  \"alasan\": \"Uji Postman Runner\"\n}"
+                },
+                "url": "{{baseUrl}}/v2/cuti"
+            }
+        },
+        {
+            "name": "08. [Positif] POST /graphql Query Relasi",
+            "event": [
+                {
+                    "listen": "test",
+                    "script": {
+                        "type": "text/javascript",
+                        "exec": [
+                            "pm.test('Status harus 200 OK', () => pm.response.to.have.status(200));",
+                            "const json = pm.response.json();",
+                            "pm.test('Relasi riwayat_cuti tampil', () => {",
+                            "  pm.expect(json.data.karyawan.riwayat_cuti).to.be.an('array').that.is.not.empty;",
+                            "});"
+                        ]
+                    }
+                }
+            ],
+            "request": {
+                "method": "POST",
+                "header": [
+                    {
+                        "key": "x-api-key",
+                        "value": "{{apiKey}}"
+                    },
+                    {
+                        "key": "Authorization",
+                        "value": "Bearer {{tokenAdmin}}"
+                    },
+                    {
+                        "key": "Content-Type",
+                        "value": "application/json"
+                    }
+                ],
+                "body": {
+                    "mode": "raw",
+                    "raw": "{\n  \"query\": \"query($id: ID!) { karyawan(id: $id) { id nama domisili { lokasi_penempatan } riwayat_cuti { id jumlah_hari_terpakai status } } }\",\n  \"variables\": { \"id\": {{createdKaryawanId}} }\n}"
+                },
+                "url": "{{baseUrl}}/graphql"
+            }
+        },
+        {
+            "name": "09. [Negatif] POST /graphql Mutation Hapus oleh Pegawai (403)",
+            "event": [
+                {
+                    "listen": "test",
+                    "script": {
+                        "type": "text/javascript",
+                        "exec": [
+                            "pm.test('Status harus 403 Forbidden', () => pm.response.to.have.status(403));",
+                            "pm.test('Response memuat errors', () => pm.expect(pm.response.json().errors).to.be.an('array').that.is.not.empty);"
+                        ]
+                    }
+                }
+            ],
+            "request": {
+                "method": "POST",
+                "header": [
+                    {
+                        "key": "x-api-key",
+                        "value": "{{apiKey}}"
+                    },
+                    {
+                        "key": "Authorization",
+                        "value": "Bearer {{tokenPegawai}}"
+                    },
+                    {
+                        "key": "Content-Type",
+                        "value": "application/json"
+                    }
+                ],
+                "body": {
+                    "mode": "raw",
+                    "raw": "{\n  \"query\": \"mutation($id: ID!) { hapusKaryawan(id: $id) }\",\n  \"variables\": { \"id\": {{createdKaryawanId}} }\n}"
+                },
+                "url": "{{baseUrl}}/graphql"
+            }
+        },
+        {
+            "name": "10. [Cleanup] DELETE /v2/cuti (204)",
+            "event": [
+                {
+                    "listen": "test",
+                    "script": {
+                        "type": "text/javascript",
+                        "exec": [
+                            "pm.test('Status harus 204 No Content', () => pm.response.to.have.status(204));"
+                        ]
+                    }
+                }
+            ],
+            "request": {
+                "method": "DELETE",
+                "header": [
+                    {
+                        "key": "x-api-key",
+                        "value": "{{apiKey}}"
+                    },
+                    {
+                        "key": "Authorization",
+                        "value": "Bearer {{tokenAdmin}}"
+                    }
+                ],
+                "url": "{{baseUrl}}/v2/cuti/{{createdCutiId}}"
+            }
+        },
+        {
+            "name": "11. [Cleanup] DELETE /v2/karyawan (204)",
+            "event": [
+                {
+                    "listen": "test",
+                    "script": {
+                        "type": "text/javascript",
+                        "exec": [
+                            "pm.test('Status harus 204 No Content', () => pm.response.to.have.status(204));"
+                        ]
+                    }
+                }
+            ],
+            "request": {
+                "method": "DELETE",
+                "header": [
+                    {
+                        "key": "x-api-key",
+                        "value": "{{apiKey}}"
+                    },
+                    {
+                        "key": "Authorization",
+                        "value": "Bearer {{tokenAdmin}}"
+                    }
+                ],
+                "url": "{{baseUrl}}/v2/karyawan/{{createdKaryawanId}}"
+            }
+        }
+    ]
+}

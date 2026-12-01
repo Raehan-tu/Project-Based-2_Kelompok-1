@@ -1,0 +1,614 @@
+openapi: 3.0.3
+info:
+  title: API Kepegawaian dan Cuti Fakultas Teknik Untad
+  version: 2.0.0
+  description: >-
+    API manajemen kepegawaian dan pengajuan cuti Fakultas Teknik Universitas Tadulako.
+    Seluruh request wajib menyertakan API key melalui header x-api-key.
+    Akses data dan operasi memerlukan token Bearer dari endpoint /login.
+    Disusun oleh Kelompok 1:
+    Faiq Muhammad (F5512510001),
+    Raehan Hamdani (F5512510011),
+    Septiyanti Suci Ramandani (F55125100028),
+    Adraka Tristan Wistara (F5512520036).
+servers:
+  - url: http://localhost:3000
+    description: Server praktikum lokal
+tags:
+  - name: Login
+  - name: Karyawan v2
+  - name: Cuti v2
+  - name: Karyawan v1 (Deprecated)
+security:
+  - ApiKeyAuth: []
+
+paths:
+  /login:
+    post:
+      tags: [Login]
+      summary: Login untuk memperoleh token Bearer
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LoginRequest'
+      responses:
+        '200':
+          description: Login berhasil
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LoginResponse'
+        '400':
+          $ref: '#/components/responses/TidakValid'
+        '401':
+          $ref: '#/components/responses/TidakDikenali'
+        '405':
+          $ref: '#/components/responses/MethodTidakDiizinkan'
+        '429':
+          description: Terlalu banyak percobaan login gagal
+
+  /v2/karyawan:
+    get:
+      tags: [Karyawan v2]
+      summary: Membaca daftar pegawai (format v2 + Emsifa)
+      security:
+        - ApiKeyAuth: []
+          BearerAuth: []
+      parameters:
+        - name: nik
+          in: query
+          required: false
+          schema:
+            type: string
+        - name: nama
+          in: query
+          required: false
+          schema:
+            type: string
+        - name: jabatan
+          in: query
+          required: false
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Daftar pegawai
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/KaryawanV2'
+        '401':
+          $ref: '#/components/responses/TidakDikenali'
+        '405':
+          $ref: '#/components/responses/MethodTidakDiizinkan'
+    post:
+      tags: [Karyawan v2]
+      summary: Menambah pegawai baru (role admin dan pegawai)
+      security:
+        - ApiKeyAuth: []
+          BearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/KaryawanInput'
+      responses:
+        '201':
+          description: Pegawai berhasil ditambahkan
+          headers:
+            Location:
+              description: Alamat resource pegawai baru
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/KaryawanV2'
+        '400':
+          $ref: '#/components/responses/TidakValid'
+        '401':
+          $ref: '#/components/responses/TidakDikenali'
+        '403':
+          $ref: '#/components/responses/TidakBerhak'
+        '405':
+          $ref: '#/components/responses/MethodTidakDiizinkan'
+
+  /v2/karyawan/{id}:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: integer
+          example: 1
+    get:
+      tags: [Karyawan v2]
+      summary: Membaca detail satu pegawai
+      security:
+        - ApiKeyAuth: []
+          BearerAuth: []
+      responses:
+        '200':
+          description: Data pegawai
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/KaryawanV2'
+        '400':
+          $ref: '#/components/responses/TidakValid'
+        '401':
+          $ref: '#/components/responses/TidakDikenali'
+        '404':
+          $ref: '#/components/responses/TidakDitemukan'
+        '405':
+          $ref: '#/components/responses/MethodTidakDiizinkan'
+    put:
+      tags: [Karyawan v2]
+      summary: Memperbarui data pegawai (role admin dan pegawai)
+      security:
+        - ApiKeyAuth: []
+          BearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/KaryawanInput'
+      responses:
+        '200':
+          description: Data pegawai diperbarui
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/KaryawanV2'
+        '400':
+          $ref: '#/components/responses/TidakValid'
+        '401':
+          $ref: '#/components/responses/TidakDikenali'
+        '403':
+          $ref: '#/components/responses/TidakBerhak'
+        '404':
+          $ref: '#/components/responses/TidakDitemukan'
+        '405':
+          $ref: '#/components/responses/MethodTidakDiizinkan'
+    delete:
+      tags: [Karyawan v2]
+      summary: Menghapus data pegawai (hanya admin)
+      security:
+        - ApiKeyAuth: []
+          BearerAuth: []
+      responses:
+        '204':
+          description: Pegawai berhasil dihapus, tanpa body
+        '400':
+          $ref: '#/components/responses/TidakValid'
+        '401':
+          $ref: '#/components/responses/TidakDikenali'
+        '403':
+          $ref: '#/components/responses/TidakBerhak'
+        '404':
+          $ref: '#/components/responses/TidakDitemukan'
+        '405':
+          $ref: '#/components/responses/MethodTidakDiizinkan'
+
+  /v2/cuti:
+    get:
+      tags: [Cuti v2]
+      summary: Membaca daftar pengajuan cuti
+      security:
+        - ApiKeyAuth: []
+          BearerAuth: []
+      parameters:
+        - name: karyawan_id
+          in: query
+          required: false
+          schema:
+            type: integer
+        - name: status
+          in: query
+          required: false
+          schema:
+            type: string
+            enum: [menunggu, disetujui, ditolak]
+      responses:
+        '200':
+          description: Daftar pengajuan cuti
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/Cuti'
+        '400':
+          $ref: '#/components/responses/TidakValid'
+        '401':
+          $ref: '#/components/responses/TidakDikenali'
+        '405':
+          $ref: '#/components/responses/MethodTidakDiizinkan'
+    post:
+      tags: [Cuti v2]
+      summary: Mengajukan cuti baru (role admin dan pegawai)
+      security:
+        - ApiKeyAuth: []
+          BearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CutiInput'
+      responses:
+        '201':
+          description: Pengajuan cuti berhasil dibuat dengan perhitungan hari libur nasional
+          headers:
+            Location:
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Cuti'
+        '400':
+          $ref: '#/components/responses/TidakValid'
+        '401':
+          $ref: '#/components/responses/TidakDikenali'
+        '403':
+          $ref: '#/components/responses/TidakBerhak'
+        '404':
+          $ref: '#/components/responses/TidakDitemukan'
+        '405':
+          $ref: '#/components/responses/MethodTidakDiizinkan'
+
+  /v2/cuti/{id}:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: integer
+          example: 1
+    get:
+      tags: [Cuti v2]
+      summary: Membaca detail satu pengajuan cuti
+      security:
+        - ApiKeyAuth: []
+          BearerAuth: []
+      responses:
+        '200':
+          description: Detail cuti
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Cuti'
+        '400':
+          $ref: '#/components/responses/TidakValid'
+        '401':
+          $ref: '#/components/responses/TidakDikenali'
+        '404':
+          $ref: '#/components/responses/TidakDitemukan'
+        '405':
+          $ref: '#/components/responses/MethodTidakDiizinkan'
+    put:
+      tags: [Cuti v2]
+      summary: Menyetujui atau menolak cuti (role admin dan pegawai)
+      security:
+        - ApiKeyAuth: []
+          BearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CutiStatusInput'
+      responses:
+        '200':
+          description: Status cuti diperbarui
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Cuti'
+        '400':
+          $ref: '#/components/responses/TidakValid'
+        '401':
+          $ref: '#/components/responses/TidakDikenali'
+        '403':
+          $ref: '#/components/responses/TidakBerhak'
+        '404':
+          $ref: '#/components/responses/TidakDitemukan'
+        '405':
+          $ref: '#/components/responses/MethodTidakDiizinkan'
+    delete:
+      tags: [Cuti v2]
+      summary: Menghapus data cuti (hanya admin)
+      security:
+        - ApiKeyAuth: []
+          BearerAuth: []
+      responses:
+        '204':
+          description: Cuti berhasil dihapus, tanpa body
+        '400':
+          $ref: '#/components/responses/TidakValid'
+        '401':
+          $ref: '#/components/responses/TidakDikenali'
+        '403':
+          $ref: '#/components/responses/TidakBerhak'
+        '404':
+          $ref: '#/components/responses/TidakDitemukan'
+        '405':
+          $ref: '#/components/responses/MethodTidakDiizinkan'
+
+  /v1/karyawan:
+    get:
+      tags: [Karyawan v1 (Deprecated)]
+      summary: Membaca daftar karyawan (versi lama)
+      description: Dilayani sampai 30 Juni 2027. Gunakan /v2/karyawan.
+      deprecated: true
+      security:
+        - ApiKeyAuth: []
+          BearerAuth: []
+      responses:
+        '200':
+          description: Daftar karyawan format lama
+          headers:
+            Sunset:
+              schema:
+                type: string
+            Deprecation:
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/KaryawanV1'
+        '401':
+          $ref: '#/components/responses/TidakDikenali'
+        '405':
+          $ref: '#/components/responses/MethodTidakDiizinkan'
+
+  /v1/karyawan/{id}:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: integer
+          example: 1
+    get:
+      tags: [Karyawan v1 (Deprecated)]
+      summary: Membaca detail karyawan (versi lama + Emsifa)
+      description: Dilayani sampai 30 Juni 2027. Gunakan /v2/karyawan/{id}.
+      deprecated: true
+      security:
+        - ApiKeyAuth: []
+          BearerAuth: []
+      responses:
+        '200':
+          description: Detail karyawan format lama
+          headers:
+            Sunset:
+              schema:
+                type: string
+            Deprecation:
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/KaryawanV1'
+        '400':
+          $ref: '#/components/responses/TidakValid'
+        '401':
+          $ref: '#/components/responses/TidakDikenali'
+        '404':
+          $ref: '#/components/responses/TidakDitemukan'
+        '405':
+          $ref: '#/components/responses/MethodTidakDiizinkan'
+
+components:
+  securitySchemes:
+    ApiKeyAuth:
+      type: apiKey
+      in: header
+      name: x-api-key
+    BearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+
+  schemas:
+    LoginRequest:
+      type: object
+      required: [username, password]
+      properties:
+        username:
+          type: string
+          example: admin_ft
+        password:
+          type: string
+          example: admin123
+    LoginResponse:
+      type: object
+      properties:
+        token:
+          type: string
+        tokenType:
+          type: string
+          example: Bearer
+        expiresIn:
+          type: integer
+          example: 3600
+    KaryawanV1:
+      type: object
+      properties:
+        id:
+          type: integer
+        nik:
+          type: string
+        nama:
+          type: string
+        pekerjaan:
+          type: string
+        kode_kabupaten:
+          type: string
+        lokasi_penempatan:
+          type: string
+    Domisili:
+      type: object
+      properties:
+        kode_kabupaten:
+          type: string
+          example: '7271'
+        lokasi_penempatan:
+          type: string
+          example: KOTA PALU
+        status_api_wilayah:
+          type: string
+          example: ok
+    KaryawanV2:
+      type: object
+      properties:
+        id:
+          type: integer
+        nik:
+          type: string
+          example: '7271010101010001'
+        nama:
+          type: string
+          example: Raehan
+        jabatan:
+          type: string
+          example: Software Developer
+        unit_kerja:
+          type: string
+          example: Fakultas Teknik Untad
+        domisili:
+          $ref: '#/components/schemas/Domisili'
+        jatah_cuti_tahunan:
+          type: integer
+          example: 12
+        sisa_cuti:
+          type: integer
+          example: 12
+    KaryawanInput:
+      type: object
+      required: [nik, nama, jabatan]
+      properties:
+        nik:
+          type: string
+          example: '7271010101010099'
+        nama:
+          type: string
+          example: Budi Santoso
+        jabatan:
+          type: string
+          example: Dosen Teknik Informatika
+        unit_kerja:
+          type: string
+          example: Fakultas Teknik Untad
+    LiburTerlewati:
+      type: object
+      properties:
+        tanggal:
+          type: string
+          example: '2026-08-17'
+        keterangan:
+          type: string
+          example: Hari Kemerdekaan RI
+    Cuti:
+      type: object
+      properties:
+        id:
+          type: integer
+        karyawan_id:
+          type: integer
+        tanggal_mulai:
+          type: string
+          format: date
+        tanggal_selesai:
+          type: string
+          format: date
+        jumlah_hari_terpakai:
+          type: integer
+        libur_nasional_terlewati:
+          type: array
+          items:
+            $ref: '#/components/schemas/LiburTerlewati'
+        alasan:
+          type: string
+        status:
+          type: string
+          enum: [menunggu, disetujui, ditolak]
+        status_api_libur:
+          type: string
+        catatan_api_libur:
+          type: string
+    CutiInput:
+      type: object
+      required: [karyawan_id, tanggal_mulai, tanggal_selesai, alasan]
+      properties:
+        karyawan_id:
+          type: integer
+          example: 1
+        tanggal_mulai:
+          type: string
+          format: date
+          example: '2026-08-14'
+        tanggal_selesai:
+          type: string
+          format: date
+          example: '2026-08-18'
+        alasan:
+          type: string
+          example: Acara keluarga
+    CutiStatusInput:
+      type: object
+      required: [status]
+      properties:
+        status:
+          type: string
+          enum: [menunggu, disetujui, ditolak]
+          example: disetujui
+    Error:
+      type: object
+      properties:
+        error:
+          type: string
+
+  responses:
+    TidakValid:
+      description: Data yang dikirim tidak lengkap atau tidak valid
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    TidakDikenali:
+      description: API key atau token tidak disertakan, atau tidak sah
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    TidakBerhak:
+      description: Role pengguna tidak berhak melakukan tindakan ini
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    TidakDitemukan:
+      description: Data dengan id tersebut tidak ada
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    MethodTidakDiizinkan:
+      description: Method HTTP tidak didukung pada endpoint ini
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
