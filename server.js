@@ -8,7 +8,7 @@ const http = require('http');
 const fs = require('fs/promises');
 const path = require('path');
 const crypto = require('crypto');
-// [IMPORT GRAPHQL - DIISI OLEH SUCI]
+const { buildSchema, graphql } = require('graphql');
 
 const PORT = 3000;
 const DATA_FILE = path.join(__dirname, 'data', 'karyawan.json');
@@ -729,7 +729,170 @@ async function tanganiMe(req, res) {
     });
 }
 
-// [TEMPAT GRAPHQL - DIISI OLEH SUCI]
+// ---------- graphql: schema ----------
+const schema = buildSchema(`
+    type Domisili {
+        kode_kabupaten: String!
+        lokasi_penempatan: String!
+        status_api_wilayah: String
+    }
+    type LiburTerlewati {
+        tanggal: String!
+        keterangan: String!
+    }
+    type Cuti {
+        id: ID!
+        karyawan_id: Int!
+        tanggal_mulai: String!
+        tanggal_selesai: String!
+        jumlah_hari_terpakai: Int!
+        libur_nasional_terlewati: [LiburTerlewati]
+        alasan: String!
+        status: String!
+        status_api_libur: String
+        catatan_api_libur: String
+        karyawan: Karyawan
+    }
+    type Karyawan {
+        id: ID!
+        nik: String!
+        nama: String!
+        jabatan: String!
+        unit_kerja: String!
+        domisili: Domisili!
+        jatah_cuti_tahunan: Int!
+        sisa_cuti: Int!
+        riwayat_cuti: [Cuti]
+    }
+    type Query {
+        daftarKaryawan(jabatan: String, nik: String): [Karyawan]
+        karyawan(id: ID!): Karyawan
+        daftarCuti(karyawan_id: Int, status: String): [Cuti]
+        cuti(id: ID!): Cuti
+    }
+    type Mutation {
+        ajukanCuti(
+            karyawan_id: Int!
+            tanggal_mulai: String!
+            tanggal_selesai: String!
+            alasan: String!
+        ): Cuti
+        tambahKaryawan(
+            nik: String!
+            nama: String!
+            jabatan: String!
+            unit_kerja: String
+        ): Karyawan
+        ubahStatusCuti(
+            id: ID!
+            status: String!
+        ): Cuti
+        hapusKaryawan(id: ID!): Boolean
+    }
+`);
+
+function lengkapiKaryawanGql(item) {
+    return {
+        ...item,
+        riwayat_cuti: async () => {
+            const semuaCuti = await bacaCuti();
+            return semuaCuti.filter((c) => c.karyawan_id === item.id).map(lengkapiCutiGql);
+        }
+    };
+}
+
+function lengkapiCutiGql(item) {
+    return {
+        ...item,
+        karyawan: async () => {
+            const data = await bacaData();
+            const found = data.find((k) => k.id === item.karyawan_id);
+            return found ? lengkapiKaryawanGql(await bentukKeluarV2(found)) : null;
+        }
+    };
+}
+
+// ---------- graphql: resolver ----------
+const resolver = {
+    daftarKaryawan: async (args, context) => {
+        wajibLogin(context.pengguna);
+        let data = await bacaData();
+        if (args.jabatan) {
+            data = data.filter((k) => (k.jabatan || k.pekerjaan || '').toLowerCase() === args.jabatan.toLowerCase());
+        }
+        if (args.nik) {
+            data = data.filter((k) => k.nik === args.nik);
+        }
+        const keluar = await Promise.all(data.map(bentukKeluarV2));
+        return keluar.map(lengkapiKaryawanGql);
+    },
+    karyawan: async (args, context) => {
+        wajibLogin(context.pengguna);
+        const data = await bacaData();
+        const found = data.find((k) => k.id === Number(args.id));
+        if (!found) throw buatError(404, `Karyawan dengan id ${args.id} tidak ditemukan`);
+        return lengkapiKaryawanGql(await bentukKeluarV2(found));
+    },
+    daftarCuti: async (args, context) => {
+        wajibLogin(context.pengguna);
+        let list = await bacaCuti();
+        if (args.karyawan_id !== undefined) list = list.filter((c) => c.karyawan_id === args.karyawan_id);
+        if (args.status) list = list.filter((c) => c.status.toLowerCase() === args.status.toLowerCase());
+        return list.map(lengkapiCutiGql);
+    },
+    cuti: async (args, context) => {
+        wajibLogin(context.pengguna);
+        const list = await bacaCuti();
+        const found = list.find((c) => c.id === Number(args.id));
+        if (!found) throw buatError(404, `Data cuti dengan id ${args.id} tidak ditemukan`);
+        return lengkapiCutiGql(found);
+    },
+    ajukanCuti: async (args, context) => {
+        wajibRole(context.pengguna, ['admin', 'pegawai']);
+        const item = await buatCuti(args);
+        return lengkapiCutiGql(item);
+    },
+    tambahKaryawan: async (args, context) => {
+        wajibRole(context.pengguna, ['admin', 'pegawai']);
+        const item = await buatKaryawan(args);
+        return lengkapiKaryawanGql(await bentukKeluarV2(item));
+    },
+    ubahStatusCuti: async (args, context) => {
+        wajibRole(context.pengguna, ['admin', 'pegawai']);
+        const item = await ubahStatusCutiLogika(Number(args.id), args.status);
+        return lengkapiCutiGql(item);
+    },
+    hapusKaryawan: async (args, context) => {
+        wajibRole(context.pengguna, ['admin']);
+        return hapusKaryawanLogika(Number(args.id));
+    }
+};
+
+// ---------- graphql: handler ----------
+async function tanganiGraphQL(req, res) {
+    if (req.method !== 'POST') {
+        res.setHeader('Allow', 'POST');
+        return kirimError(res, 405, 'Endpoint /graphql hanya menerima method POST');
+    }
+    const pengguna = wajibLogin(bacaPengguna(req));
+    const body = await bacaBody(req);
+    if (body === null || typeof body.query !== 'string') {
+        return kirimError(res, 400, 'Body harus berupa JSON yang memiliki field query');
+    }
+
+    const hasil = await graphql({
+        schema: schema,
+        source: body.query,
+        rootValue: resolver,
+        contextValue: { pengguna: pengguna },
+        variableValues: body.variables
+    });
+
+    if (hasil.errors && hasil.errors.length > 0 && hasil.errors[0].originalError?.statusCode) {
+        return kirimJSON(res, hasil.errors[0].originalError.statusCode, hasil);
+    }
+    kirimJSON(res, 200, hasil);
+}
 
 // -----------------------------------------------------------------------------
 // ROUTER & KERANGKA SERVER
@@ -762,7 +925,9 @@ async function router(req, res) {
         return tanganiMe(req, res);
     }
 
-    // [TEMPAT ROUTE GRAPHQL - DIISI OLEH SUCI]
+    if (segmen[0] === 'graphql' && segmen.length === 1) {
+        return tanganiGraphQL(req, res);
+    }
 
     let versi;
     let alamat;
