@@ -1,0 +1,19 @@
+[
+  {
+    "id": 1,
+    "karyawan_id": 1,
+    "tanggal_mulai": "2026-08-14",
+    "tanggal_selesai": "2026-08-18",
+    "jumlah_hari_terpakai": 2,
+    "libur_nasional_terlewati": [
+      {
+        "tanggal": "2026-08-17",
+        "keterangan": "Hari Kemerdekaan RI"
+      }
+    ],
+    "alasan": "Keperluan keluarga di luar kota",
+    "status": "disetujui",
+    "status_api_libur": "ok",
+    "catatan_api_libur": "Perhitungan berhasil menggunakan API Hari Libur Nasional"
+  }
+]

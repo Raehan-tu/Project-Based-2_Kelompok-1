@@ -1,0 +1,28 @@
+{
+  "name": "project1",
+  "version": "1.0.0",
+  "description": "",
+  "main": "client.js",
+  "scripts": {
+    "test": "echo \"Error: no test specified\" && exit 1",
+    "start": "node server.js"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Raehan-tu/Project-Based-2_Kelompok-1.git"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "type": "commonjs",
+  "bugs": {
+    "url": "https://github.com/Raehan-tu/Project-Based-2_Kelompok-1/issues"
+  },
+  "homepage": "https://github.com/Raehan-tu/Project-Based-2_Kelompok-1#readme",
+  "dependencies": {
+    "bcryptjs": "^3.0.3",
+    "dotenv": "^18.0.10",
+    "graphql": "^17.1.0",
+    "jsonwebtoken": "^9.0.3"
+  }
+}

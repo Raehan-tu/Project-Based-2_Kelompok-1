@@ -1,0 +1,5 @@
+node_modules/
+.env
+PANDUAN_PENGERJAAN.md
+README_TAHAP_1.md
+api-keys.json
