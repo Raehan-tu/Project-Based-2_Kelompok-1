@@ -1,0 +1,72 @@
+[
+  {
+    "id": 1,
+    "nik": "7271010101010001",
+    "nama": "Raehan",
+    "pekerjaan": "Software Developer",
+    "kode_kabupaten": "7271"
+  },
+  {
+    "id": 2,
+    "nik": "7371010101010003",
+    "nama": "Faqih",
+    "pekerjaan": "Database Administrator",
+    "kode_kabupaten": "7371"
+  },
+  {
+    "id": 3,
+    "nik": "3171010101010004",
+    "nama": "Cut",
+    "pekerjaan": "Project Manager",
+    "kode_kabupaten": "3171"
+  },
+  {
+    "id": 4,
+    "nik": "3273010101010005",
+    "nama": "Teyo",
+    "pekerjaan": "System Analyst",
+    "kode_kabupaten": "3273"
+  },
+  {
+    "id": 5,
+    "nik": "3471010101010002",
+    "nama": "Algy",
+    "pekerjaan": "Admin",
+    "kode_kabupaten": "3471"
+  },
+  {
+    "id": 6,
+    "nik": "3578010101010006",
+    "nama": "Amisha",
+    "pekerjaan": "Develop Engineer",
+    "kode_kabupaten": "3578"
+  },
+  {
+    "id": 7,
+    "nik": "5171010101010007",
+    "nama": "Faiq",
+    "pekerjaan": "UI/UX Designer",
+    "kode_kabupaten": "5171"
+  },
+  {
+    "id": 8,
+    "nik": "1271010101010008",
+    "nama": "Ammul",
+    "pekerjaan": "QA Tester",
+    "kode_kabupaten": "1271"
+  },
+  {
+    "id": 9,
+    "nik": "1471010101010009",
+    "nama": "Adraka",
+    "pekerjaan": "Data Scientist",
+    "kode_kabupaten": "1471"
+  },
+  {
+    "id": 10,
+    "nik": "6471010101010010",
+    "nama": "Akbar",
+    "pekerjaan": "IT Support",
+    "kode_kabupaten": "6471"
+  }
+]
