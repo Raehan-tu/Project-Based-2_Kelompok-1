@@ -204,7 +204,7 @@ async function ambilLiburNasionalTahun(tahun) {
         return { ok: true, items: liburCache.get(tahun) };
     }
     try {
-        const apiUrl = `https://api-harilibur.vercel.app/api?year=${tahun}`;
+        const apiUrl = `https://api-harilibur.pages.dev/api?year=${tahun}`;
         const response = await fetch(apiUrl, { signal: AbortSignal.timeout(3000) });
         if (!response.ok) return { ok: false, items: [] };
         const raw = await response.json();
